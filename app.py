@@ -21,7 +21,7 @@ AZUL = "#1C4C9A"      # lo que se destaca
 NARANJA = "#E69F00"   # paleta auxiliar (no se usa aquí, queda por si hace falta)
 
 URL_API = "https://api.nasa.gov/neo/rest/v1/feed"
-DIAS_A_DESCARGAR = 35          # ~400 registros
+DIAS_A_DESCARGAR = 70          # ~400 registros (la rúbrica pide mínimo 200)
 UMBRAL_GRANDE_M = 140          # tamaño a partir del cual la NASA considera un asteroide "grande"
 ORDEN_CLASES = ["Pequeño", "Mediano", "Grande"]
 
@@ -210,14 +210,17 @@ with col_a:
     cuentas, _ = np.histogram(d, bins=bordes)
     h = pd.DataFrame({"x0": bordes[:-1], "x1": bordes[1:], "n": cuentas})
     h["grupo"] = np.where(h["x0"] >= UMBRAL_GRANDE_M, "grande", "resto")
+    h["cero"] = 0
     n_grandes = int((d >= UMBRAL_GRANDE_M).sum())
     titulo = (f"La mitad mide menos de {d.median():.0f} m; "
-              f"solo {n_grandes} superan los {UMBRAL_GRANDE_M} m")
-    g1 = (alt.Chart(h, title=titulo).mark_bar()
+              f"{n_grandes} de {len(d)} ({n_grandes / len(d):.0%}) superan los {UMBRAL_GRANDE_M} m")
+    g1 = (alt.Chart(h, title=titulo).mark_rect(stroke="white", strokeWidth=0.5)
           .encode(
-              x=alt.X("x0:Q", scale=alt.Scale(type="log"), title="Diámetro estimado (m, escala logarítmica)"),
+              x=alt.X("x0:Q", scale=alt.Scale(type="log", domain=[float(bordes[0]), float(bordes[-1])]),
+                      title="Diámetro estimado (m, escala logarítmica)"),
               x2="x1:Q",
               y=alt.Y("n:Q", title="Número de asteroides"),
+              y2="cero:Q",
               color=alt.Color("grupo:N", legend=None,
                               scale=alt.Scale(domain=["resto", "grande"], range=[GRIS, AZUL])),
               tooltip=[alt.Tooltip("x0:Q", title="Desde (m)", format=".0f"),
@@ -253,7 +256,8 @@ with col_c:
         categoria=np.where(f["peligroso"], "Potencialmente peligroso", "Resto"),
         log_diam=np.log10(f["diametro_m"]),
     )
-    rho = f3["distancia_lunar"].corr(f3["log_diam"], method="spearman") if len(f3) > 2 else np.nan
+    # Spearman = correlación de Pearson sobre los rangos (así no hace falta scipy)
+    rho = f3["distancia_lunar"].rank().corr(f3["log_diam"].rank()) if len(f3) > 2 else np.nan
     if pd.isna(rho):
         titulo = "No hay suficientes datos para medir la relación entre tamaño y distancia"
     elif abs(rho) < 0.2:
@@ -261,15 +265,17 @@ with col_c:
     else:
         sentido = "se alejan más" if rho > 0 else "pasan más cerca"
         titulo = f"Los asteroides más grandes {sentido} de la Tierra (ρ = {rho:.2f})"
+    dom_x = [float(f3["distancia_lunar"].min()) * 0.8, float(f3["distancia_lunar"].max()) * 1.25]
+    dom_y = [float(f3["diametro_m"].min()) * 0.8, float(f3["diametro_m"].max()) * 1.25]
     g3 = (alt.Chart(f3, title=titulo).mark_circle(size=55, opacity=0.7)
           .encode(
-              x=alt.X("distancia_lunar:Q", scale=alt.Scale(type="log"),
+              x=alt.X("distancia_lunar:Q", scale=alt.Scale(type="log", domain=dom_x),
                       title="Distancia mínima a la Tierra (distancias lunares, escala log.)"),
-              y=alt.Y("diametro_m:Q", scale=alt.Scale(type="log"),
+              y=alt.Y("diametro_m:Q", scale=alt.Scale(type="log", domain=dom_y),
                       title="Diámetro estimado (m, escala log.)"),
               color=alt.Color("categoria:N", title=None,
                               scale=alt.Scale(domain=["Resto", "Potencialmente peligroso"], range=[GRIS, AZUL]),
-                              legend=alt.Legend(orient="bottom")),
+                              legend=alt.Legend(orient="top")),
               tooltip=[alt.Tooltip("nombre:N", title="Asteroide"),
                        alt.Tooltip("diametro_m:Q", title="Diámetro (m)", format=".0f"),
                        alt.Tooltip("distancia_lunar:Q", title="Distancia (dist. lunares)", format=".1f")],
